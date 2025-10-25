@@ -1,0 +1,401 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
+// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// User Management
+model User {
+  id          String   @id @default(cuid())
+  email       String   @unique
+  name        String?
+  phone       String?
+  password    String
+  role        UserRole @default(USER)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  bookings    Booking[]
+  reviews     Review[]
+  wallet      Wallet?
+
+  @@map("users")
+}
+
+model Admin {
+  id          String     @id @default(cuid())
+  email       String     @unique
+  name        String?
+  password    String
+  role        AdminRole  @default(SUPPORT)
+  permissions String?    // JSON string of permissions
+  isActive    Boolean    @default(true)
+  lastLogin   DateTime?
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  // Relations
+  managedOperators Operator[]
+  activities       ActivityLog[]
+
+  @@map("admins")
+}
+
+// Operator Management
+model Operator {
+  id          String   @id @default(cuid())
+  name        String
+  email       String   @unique
+  phone       String?
+  password    String
+  address     String?
+  description String?
+  logo        String?
+  kycStatus   KYCStatus @default(PENDING)
+  kycDocuments String? // JSON array of document URLs
+  isActive    Boolean  @default(false)
+  rating      Float?   @default(0.0)
+  totalTrips  Int      @default(0)
+  createdBy   String?  // Admin ID
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  buses       Bus[]
+  routes      Route[]
+  bookings    Booking[]
+  reviews     Review[]
+  manager     Admin?    @relation(fields: [createdBy], references: [id])
+
+  @@map("operators")
+}
+
+// Bus Management
+model Bus {
+  id           String    @id @default(cuid())
+  busNumber    String    @unique
+  operatorId   String
+  type         BusType   @default(STANDARD)
+  totalSeats   Int
+  seatLayout   String    // JSON string of seat layout
+  amenities    String?   // JSON string of amenities
+  isActive     Boolean   @default(true)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  // Relations
+  operator     Operator  @relation(fields: [operatorId], references: [id])
+  trips        Trip[]
+  seatConfigs  SeatConfig[]
+
+  @@map("buses")
+}
+
+model SeatConfig {
+  id        String   @id @default(cuid())
+  busId     String
+  seatNumber String
+  seatType  SeatType @default(STANDARD)
+  isAvailable Boolean @default(true)
+  price     Float
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  bus       Bus      @relation(fields: [busId], references: [id])
+  bookings  BookingSeat[]
+
+  @@map("seat_configs")
+}
+
+// Route Management
+model Route {
+  id          String   @id @default(cuid())
+  operatorId  String
+  fromCity    String
+  toCity      String
+  distance    Float?   // in km
+  duration    Int?     // in minutes
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  operator    Operator @relation(fields: [operatorId], references: [id])
+  trips       Trip[]
+
+  @@map("routes")
+}
+
+model Trip {
+  id          String    @id @default(cuid())
+  routeId     String
+  busId       String
+  departureTime DateTime
+  arrivalTime   DateTime
+  price       Float
+  availableSeats Int
+  status      TripStatus @default(SCHEDULED)
+  isActive    Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  // Relations
+  route       Route     @relation(fields: [routeId], references: [id])
+  bus         Bus       @relation(fields: [busId], references: [id])
+  bookings    Booking[]
+
+  @@map("trips")
+}
+
+// Booking Management
+model Booking {
+  id              String        @id @default(cuid())
+  pnr             String        @unique
+  userId          String
+  tripId          String
+  operatorId      String
+  passengerInfo   String        // JSON string of passenger details
+  seatInfo        String        // JSON string of seat details
+  totalAmount     Float
+  discountAmount  Float         @default(0)
+  finalAmount     Float
+  paymentStatus   PaymentStatus @default(PENDING)
+  paymentMethod   String?
+  paymentId       String?
+  bookingStatus   BookingStatus @default(CONFIRMED)
+  cancellationReason String?
+  refundAmount    Float?
+  refundStatus    RefundStatus  @default(NONE)
+  qrCode          String?
+  eTicketUrl      String?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  // Relations
+  user            User          @relation(fields: [userId], references: [id])
+  trip            Trip          @relation(fields: [tripId], references: [id])
+  operator        Operator      @relation(fields: [operatorId], references: [id])
+  seats           BookingSeat[]
+  payments        Payment[]
+  reviews         Review[]
+
+  @@map("bookings")
+}
+
+model BookingSeat {
+  id          String   @id @default(cuid())
+  bookingId   String
+  seatConfigId String
+  seatNumber  String
+  price       Float
+  status      SeatStatus @default(BOOKED)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  booking     Booking     @relation(fields: [bookingId], references: [id])
+  seatConfig  SeatConfig  @relation(fields: [seatConfigId], references: [id])
+
+  @@map("booking_seats")
+}
+
+// Payment Management
+model Payment {
+  id            String       @id @default(cuid())
+  bookingId     String
+  amount        Float
+  paymentMethod String
+  transactionId String?      @unique
+  status        PaymentStatus @default(PENDING)
+  gatewayResponse String?    // JSON string of gateway response
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  // Relations
+  booking       Booking      @relation(fields: [bookingId], references: [id])
+
+  @@map("payments")
+}
+
+// User Wallet
+model Wallet {
+  id          String   @id @default(cuid())
+  userId      String   @unique
+  balance     Float    @default(0)
+  frozenAmount Float   @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  user        User     @relation(fields: [userId], references: [id])
+  transactions WalletTransaction[]
+
+  @@map("wallets")
+}
+
+model WalletTransaction {
+  id          String           @id @default(cuid())
+  walletId    String
+  type        TransactionType
+  amount      Float
+  description String?
+  referenceId String?          // Booking ID or other reference
+  createdAt   DateTime         @default(now())
+
+  // Relations
+  wallet      Wallet           @relation(fields: [walletId], references: [id])
+
+  @@map("wallet_transactions")
+}
+
+// Reviews and Ratings
+model Review {
+  id          String   @id @default(cuid())
+  bookingId   String   @unique
+  userId      String
+  operatorId  String
+  rating      Int      // 1-5
+  comment     String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  booking     Booking  @relation(fields: [bookingId], references: [id])
+  user        User     @relation(fields: [userId], references: [id])
+  operator    Operator @relation(fields: [operatorId], references: [id])
+
+  @@map("reviews")
+}
+
+// Activity Logging
+model ActivityLog {
+  id          String       @id @default(cuid())
+  adminId     String?
+  userId      String?
+  action      ActivityType
+  entity      String       // Entity type (booking, operator, etc.)
+  entityId    String?      // Entity ID
+  description String?
+  metadata    String?      // JSON string of additional data
+  ipAddress   String?
+  userAgent   String?
+  createdAt   DateTime     @default(now())
+
+  // Relations
+  admin       Admin?       @relation(fields: [adminId], references: [id])
+
+  @@map("activity_logs")
+}
+
+// Enums
+enum UserRole {
+  USER
+  ADMIN
+}
+
+enum AdminRole {
+  SUPER_ADMIN
+  OPERATIONS
+  FINANCE
+  SUPPORT
+  MARKETING
+  TECHNICAL
+}
+
+enum KYCStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum BusType {
+  STANDARD
+  DELUXE
+  LUXURY
+  SLEEPER
+  SEMI_SLEEPER
+  VOLVO
+  MINI_BUS
+}
+
+enum SeatType {
+  STANDARD
+  PREMIUM
+  SLEEPER
+  SEMI_SLEEPER
+  WINDOW
+  AISLE
+}
+
+enum TripStatus {
+  SCHEDULED
+  DEPARTED
+  COMPLETED
+  CANCELLED
+  DELAYED
+}
+
+enum BookingStatus {
+  CONFIRMED
+  CANCELLED
+  COMPLETED
+  PENDING
+}
+
+enum PaymentStatus {
+  PENDING
+  COMPLETED
+  FAILED
+  REFUNDED
+  PARTIAL_REFUND
+}
+
+enum RefundStatus {
+  NONE
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+enum SeatStatus {
+  AVAILABLE
+  BOOKED
+  BLOCKED
+  MAINTENANCE
+}
+
+enum TransactionType {
+  CREDIT
+  DEBIT
+  REFUND
+  FREEZE
+  UNFREEZE
+}
+
+enum ActivityType {
+  CREATE
+  UPDATE
+  DELETE
+  LOGIN
+  LOGOUT
+  BOOKING
+  CANCELLATION
+  PAYMENT
+  REFUND
+  APPROVAL
+  REJECTION
+}
